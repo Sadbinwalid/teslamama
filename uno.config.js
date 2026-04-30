@@ -5,7 +5,10 @@ export default defineConfig({
     presetUno(),
     presetWebFonts({
       fonts: {
-        sans: 'Inter:400,500,600,700',
+        // Geist as a variable font: requesting the full weight set causes
+        // Google Fonts to serve the variable file, exposing the `wght` axis
+        // that useWeightShift animates against.
+        sans: 'Geist:100,200,300,400,500,600,700,800,900',
       },
     }),
   ],
