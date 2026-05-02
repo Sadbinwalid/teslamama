@@ -59,7 +59,7 @@ export default function HomePage() {
       <div className="absolute inset-x-0 bottom-0 h-[35%] bg-gradient-to-t from-black/88 via-black/50 to-transparent z-[2] pointer-events-none" />
 
       {/* ── Search section ── */}
-      <div className="relative z-10 px-4 pt-6 space-y-3">
+      <div className="relative z-10 px-4 pt-6 space-y-2">
 
         {/* Title + locate button on same row */}
         <div className="flex items-start justify-between">
@@ -184,10 +184,10 @@ export default function HomePage() {
       </div>
 
       {/* ── Bottom fare cards ── */}
-      <div className="absolute bottom-16 left-0 right-0 z-10">
+      <div className="absolute bottom-4 left-0 right-0 z-10">
 
         {/* Section header */}
-        <div className="flex items-end justify-between px-4 mb-3">
+        <div className="flex items-end justify-between px-4 mb-2">
           <div>
             <p className="text-white/40 text-[10px] font-semibold uppercase tracking-[0.14em] leading-none mb-1">Dhaka · Live data</p>
             <p className="text-white text-[17px] font-bold tracking-[-0.2px]">Popular Routes</p>
@@ -198,7 +198,7 @@ export default function HomePage() {
         </div>
 
         {/* 1 full card + half next — snap scroll */}
-        <div className="flex gap-3 overflow-x-auto px-4 pb-2 no-scrollbar snap-x snap-mandatory scroll-smooth">
+        <div className="flex gap-2 overflow-x-auto px-4 pb-0 no-scrollbar snap-x snap-mandatory scroll-smooth">
           {POPULAR_FARES.map((fare) => (
             <button
               key={fare.id}
