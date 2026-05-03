@@ -1,4 +1,7 @@
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap');
+/* Geist as a variable font: the wght@100..900 range syntax tells Google
+   Fonts to serve the variable file, exposing the wght axis that
+   useWeightShift interpolates against. */
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@100..900&display=swap');
 
 @tailwind base;
 @tailwind components;
