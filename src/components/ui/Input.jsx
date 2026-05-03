@@ -1,21 +1,22 @@
-export default function Input({ label, error, helperText, className = '', ...props }) {
+import { cn } from '../../lib/utils'
+
+export default function Input({ className, error, label, helperText, ...props }) {
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1.5">
       {label && (
-        <label className="text-sm font-medium text-text-secondary">
-          {label}
-        </label>
+        <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{label}</label>
       )}
       <input
-        className={`w-full px-3 py-2 bg-surface border rounded-md text-text-primary placeholder-text-muted transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 ${error ? 'border-red-400' : 'border-border hover:border-border-strong'} ${className}`}
+        className={cn(
+          'w-full h-11 px-4 bg-gray-50 border rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none transition-all duration-150',
+          'focus:bg-white focus:border-primary-400 focus:ring-2 focus:ring-primary-100',
+          error ? 'border-red-300 focus:border-red-400 focus:ring-red-100' : 'border-gray-200',
+          className,
+        )}
         {...props}
       />
-      {error && (
-        <span className="text-xs text-red-500">{error}</span>
-      )}
-      {!error && helperText && (
-        <span className="text-xs text-text-muted">{helperText}</span>
-      )}
+      {error && <span className="text-xs text-red-500">{error}</span>}
+      {!error && helperText && <span className="text-xs text-gray-400">{helperText}</span>}
     </div>
   )
 }

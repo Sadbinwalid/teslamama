@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { CheckCircle } from 'lucide-react'
 import Card from '../components/ui/Card'
 import Input from '../components/ui/Input'
 import Button from '../components/ui/Button'
@@ -6,29 +7,23 @@ import Button from '../components/ui/Button'
 const EMPTY_FORM = { from: '', to: '', fare: '' }
 
 export default function SubmitFarePage() {
-  const [form, setForm] = useState(EMPTY_FORM)
-  const [errors, setErrors] = useState({})
+  const [form, setForm]         = useState(EMPTY_FORM)
+  const [errors, setErrors]     = useState({})
   const [submitted, setSubmitted] = useState(false)
 
   function validate() {
     const e = {}
     if (!form.from.trim()) e.from = 'Origin is required'
-    if (!form.to.trim()) e.to = 'Destination is required'
-    if (!form.fare) {
-      e.fare = 'Fare is required'
-    } else if (Number(form.fare) <= 0) {
-      e.fare = 'Fare must be greater than ৳0'
-    }
+    if (!form.to.trim())   e.to   = 'Destination is required'
+    if (!form.fare)              e.fare = 'Fare is required'
+    else if (Number(form.fare) <= 0) e.fare = 'Fare must be greater than ৳0'
     return e
   }
 
   function handleSubmit(e) {
     e.preventDefault()
     const errs = validate()
-    if (Object.keys(errs).length) {
-      setErrors(errs)
-      return
-    }
+    if (Object.keys(errs).length) { setErrors(errs); return }
     setErrors({})
     setSubmitted(true)
   }
@@ -48,43 +43,39 @@ export default function SubmitFarePage() {
 
   if (submitted) {
     return (
-      <div className="flex flex-col gap-8 pt-4">
+      <div className="flex flex-col gap-6 pt-1">
         <div>
-          <h1 className="text-3xl font-bold text-text-primary">Submit a Fare</h1>
+          <p className="text-xs font-bold text-primary-600 uppercase tracking-widest mb-0.5">Submit</p>
+          <h1 className="text-2xl font-extrabold text-gray-900">Submit a Fare</h1>
         </div>
-        <Card>
-          <div className="flex flex-col items-center text-center gap-4 py-4">
-            <div className="w-14 h-14 rounded-full bg-primary-50 border border-primary-200 flex items-center justify-center text-3xl">
-              ✓
-            </div>
-            <div className="flex flex-col gap-1">
-              <p className="text-lg font-semibold text-text-primary">Thank you!</p>
-              <p className="text-sm text-text-secondary">
-                Your fare data helps others get a fair deal
-              </p>
-            </div>
-            <div className="w-full p-3 bg-surface-raised rounded-md border border-border text-sm text-text-muted">
-              {form.from} → {form.to} &nbsp;·&nbsp; ৳{form.fare}
-            </div>
-            <Button variant="secondary" onClick={handleReset} className="mt-2">
-              Submit another
-            </Button>
+        <Card className="p-6 flex flex-col items-center text-center gap-4">
+          <div className="w-16 h-16 rounded-full bg-primary-50 border border-primary-100 flex items-center justify-center">
+            <CheckCircle size={32} className="text-primary-600" />
           </div>
+          <div>
+            <p className="text-lg font-bold text-gray-900">Thank you!</p>
+            <p className="text-sm text-gray-500 mt-1">Your fare data helps others get a fair deal</p>
+          </div>
+          <div className="w-full bg-gray-50 rounded-xl border border-gray-100 px-4 py-3 text-sm text-gray-600 font-medium">
+            {form.from} → {form.to} &nbsp;·&nbsp; ৳{form.fare}
+          </div>
+          <Button variant="secondary" onClick={handleReset} size="md" className="mt-1">
+            Submit another
+          </Button>
         </Card>
       </div>
     )
   }
 
   return (
-    <div className="flex flex-col gap-8 pt-4">
+    <div className="flex flex-col gap-5 pt-1">
       <div>
-        <h1 className="text-3xl font-bold text-text-primary">Submit a Fare</h1>
-        <p className="mt-2 text-text-secondary">
-          Help others by sharing what you paid
-        </p>
+        <p className="text-xs font-bold text-primary-600 uppercase tracking-widest mb-0.5">Submit</p>
+        <h1 className="text-2xl font-extrabold text-gray-900">Submit a Fare</h1>
+        <p className="text-sm text-gray-400 mt-0.5">Help others by sharing what you paid</p>
       </div>
 
-      <Card>
+      <Card className="p-5">
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <Input
             label="From"
@@ -101,7 +92,7 @@ export default function SubmitFarePage() {
             error={errors.to}
           />
           <Input
-            label="Fare you paid (৳)"
+            label="Fare Paid (৳)"
             type="number"
             min="1"
             placeholder="e.g. 30"
@@ -110,7 +101,7 @@ export default function SubmitFarePage() {
             error={errors.fare}
             helperText="Enter the amount you agreed on with the driver"
           />
-          <Button type="submit" size="lg" className="w-full mt-2">
+          <Button type="submit" size="full" className="mt-1">
             Submit Fare
           </Button>
         </form>
