@@ -90,7 +90,7 @@ const ALL_SPOTS = [
   'Badda', 'Rampura', 'Old Dhaka', 'Sadarghat', 'Gulshan 1',
 ]
 
-// ── Clean Leaflet map (CartoDB Positron) ────────────────────────────────────
+// ── Leaflet map icons ───────────────────────────────────────────────────────
 const PIN_ICON = L.divIcon({
   className: '',
   iconAnchor: [14, 36],
@@ -104,11 +104,26 @@ const PIN_ICON = L.divIcon({
   `,
 })
 
-function MapView({ lat, lng, onPinDrop }) {
-  const containerRef = useRef(null)
-  const mapRef       = useRef(null)
-  const markerRef    = useRef(null)
-  const pinDropRef   = useRef(onPinDrop)
+const TO_PIN_ICON = L.divIcon({
+  className: '',
+  iconAnchor: [14, 36],
+  html: `
+    <div style="position:relative;width:28px;height:36px;filter:drop-shadow(0 2px 6px rgba(0,0,0,0.22))">
+      <svg viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg" width="28" height="36">
+        <path d="M14 0C6.268 0 0 6.268 0 14c0 9.333 14 22 14 22s14-12.667 14-22C28 6.268 21.732 0 14 0z" fill="#111827"/>
+        <circle cx="14" cy="14" r="6" fill="white"/>
+      </svg>
+    </div>
+  `,
+})
+
+function MapView({ lat, lng, toCoords, onPinDrop }) {
+  const containerRef  = useRef(null)
+  const mapRef        = useRef(null)
+  const markerRef     = useRef(null)
+  const toMarkerRef   = useRef(null)
+  const routeLineRef  = useRef(null)
+  const pinDropRef    = useRef(onPinDrop)
 
   useEffect(() => { pinDropRef.current = onPinDrop }, [onPinDrop])
 
@@ -131,13 +146,10 @@ function MapView({ lat, lng, onPinDrop }) {
       { subdomains: 'abcd', maxZoom: 19 },
     ).addTo(map)
 
-    // Zoom control bottom-right so it doesn't overlap the search card
     L.control.zoom({ position: 'bottomright' }).addTo(map)
 
-    // Initial pin
     markerRef.current = L.marker([lat, lng], { icon: PIN_ICON }).addTo(map)
 
-    // Tap to drop pin and reverse-geocode to nearest area
     map.on('click', (e) => {
       const { lat: clat, lng: clng } = e.latlng
       markerRef.current.setLatLng([clat, clng])
@@ -148,24 +160,61 @@ function MapView({ lat, lng, onPinDrop }) {
     return () => { map.remove(); mapRef.current = null; markerRef.current = null }
   }, [])
 
-  // Fly to new location when GPS updates
+  // Fly to new from-location when GPS updates
   useEffect(() => {
     if (!mapRef.current) return
     mapRef.current.flyTo([lat, lng], Math.max(mapRef.current.getZoom(), 14), { duration: 1 })
     markerRef.current?.setLatLng([lat, lng])
   }, [lat, lng])
 
+  // Draw / clear route line + destination marker
+  useEffect(() => {
+    if (!mapRef.current) return
+
+    routeLineRef.current?.remove()
+    toMarkerRef.current?.remove()
+    routeLineRef.current = null
+    toMarkerRef.current  = null
+
+    if (!toCoords) return
+
+    routeLineRef.current = L.polyline(
+      [[lat, lng], [toCoords.lat, toCoords.lng]],
+      { color: '#059669', weight: 3, dashArray: '10 7', opacity: 0.75 },
+    ).addTo(mapRef.current)
+
+    toMarkerRef.current = L.marker([toCoords.lat, toCoords.lng], { icon: TO_PIN_ICON })
+      .addTo(mapRef.current)
+
+    mapRef.current.fitBounds(
+      [[lat, lng], [toCoords.lat, toCoords.lng]],
+      { padding: [160, 60], maxZoom: 15, animate: true, duration: 0.8 },
+    )
+  }, [lat, lng, toCoords])
+
   return <div ref={containerRef} className="w-full h-full" />
 }
 
 // ── Full-screen search overlay ──────────────────────────────────────────────
-function SearchOverlay({ fromLabel, onClose }) {
+function SearchOverlay({ fromLabel, toLabel, mode, onClose }) {
   const [query, setQuery] = useState('')
   const inputRef = useRef(null)
 
-  useEffect(() => {
-    inputRef.current?.focus()
-  }, [])
+  useEffect(() => { inputRef.current?.focus() }, [])
+
+  const isFrom  = mode === 'from'
+  const title   = isFrom ? 'Set pickup location' : 'Search destination'
+  const editDot = isFrom
+    ? <><span className="w-2.5 h-2.5 rounded-full bg-primary-500 block relative z-10" /><span className="absolute w-2.5 h-2.5 rounded-full bg-primary-400 animate-ping opacity-60" /></>
+    : <span className="w-2.5 h-2.5 rounded-full border-2 border-gray-400 block" />
+  const staticDot = isFrom
+    ? <span className="w-2.5 h-2.5 rounded-full border-2 border-gray-400 block" />
+    : <><span className="w-2.5 h-2.5 rounded-full bg-primary-500 block relative z-10" /><span className="absolute w-2.5 h-2.5 rounded-full bg-primary-400 animate-ping opacity-60" /></>
+
+  const staticLabel = isFrom ? 'Heading to' : 'Currently at'
+  const staticValue = isFrom ? (toLabel || '—') : fromLabel
+  const editLabel   = isFrom ? 'Currently at' : 'Heading to'
+  const placeholder = isFrom ? 'Search your location…' : 'Where to?'
 
   const results = query.trim()
     ? ALL_SPOTS.filter(s => s.toLowerCase().includes(query.toLowerCase()))
@@ -182,35 +231,34 @@ function SearchOverlay({ fromLabel, onClose }) {
         >
           <ArrowLeft size={18} />
         </button>
-        <p className="text-[17px] font-bold text-gray-900 tracking-[-0.3px]">Search destination</p>
+        <p className="text-[17px] font-bold text-gray-900 tracking-[-0.3px]">{title}</p>
       </div>
 
       {/* From / To fields */}
-      <div className="px-4 py-3 space-y-2 border-b border-gray-100">
+      <div className={`px-4 py-3 space-y-2 border-b border-gray-100 flex flex-col ${isFrom ? 'flex-col-reverse' : ''}`}>
 
-        {/* From — static */}
+        {/* Static field */}
         <div className="flex items-center gap-3 px-3.5 py-2.5 bg-gray-50 rounded-2xl">
           <div className="relative w-4 h-4 flex items-center justify-center shrink-0">
-            <span className="w-2.5 h-2.5 rounded-full bg-primary-500 block relative z-10" />
-            <span className="absolute w-2.5 h-2.5 rounded-full bg-primary-400 animate-ping opacity-60" />
+            {staticDot}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-[10px] font-semibold text-primary-600 uppercase tracking-wider leading-none mb-[3px]">From</p>
-            <p className="text-[13px] font-semibold text-gray-900 truncate leading-tight">{fromLabel}</p>
+            <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider leading-none mb-[3px]">{staticLabel}</p>
+            <p className="text-[13px] font-semibold text-gray-500 truncate leading-tight">{staticValue}</p>
           </div>
         </div>
 
-        {/* To — auto-focused input */}
+        {/* Editable field */}
         <div className="flex items-center gap-3 px-3.5 py-2.5 bg-gray-50 rounded-2xl border-2 border-primary-200">
-          <div className="w-4 flex items-center justify-center shrink-0">
-            <span className="w-2.5 h-2.5 rounded-full border-2 border-gray-400 block" />
+          <div className="relative w-4 h-4 flex items-center justify-center shrink-0">
+            {editDot}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider leading-none mb-[3px]">To</p>
+            <p className="text-[10px] font-semibold text-primary-600 uppercase tracking-wider leading-none mb-[3px]">{editLabel}</p>
             <input
               ref={inputRef}
               type="text"
-              placeholder="Where to?"
+              placeholder={placeholder}
               value={query}
               onChange={e => setQuery(e.target.value)}
               className="w-full text-[13px] font-semibold text-gray-900 placeholder-gray-400 bg-transparent outline-none leading-tight"
@@ -256,6 +304,135 @@ function SearchOverlay({ fromLabel, onClose }) {
   )
 }
 
+// ── Route map (fare modal only) ──────────────────────────────────────────────
+function RouteMapView({ fromCoords, toCoords }) {
+  const containerRef = useRef(null)
+  const mapRef       = useRef(null)
+
+  useEffect(() => {
+    if (mapRef.current) return
+
+    const map = L.map(containerRef.current, {
+      zoomControl: false,
+      attributionControl: false,
+      scrollWheelZoom: true,
+      dragging: true,
+      touchZoom: true,
+      doubleClickZoom: true,
+    })
+
+    L.tileLayer(
+      'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+      { subdomains: 'abcd', maxZoom: 19 },
+    ).addTo(map)
+
+    // Zoom top-right so it clears the bottom info panel
+    L.control.zoom({ position: 'topright' }).addTo(map)
+
+    L.marker([fromCoords.lat, fromCoords.lng], { icon: PIN_ICON }).addTo(map)
+    L.marker([toCoords.lat,   toCoords.lng],   { icon: TO_PIN_ICON }).addTo(map)
+
+    L.polyline(
+      [[fromCoords.lat, fromCoords.lng], [toCoords.lat, toCoords.lng]],
+      { color: '#059669', weight: 3, dashArray: '10 7', opacity: 0.8 },
+    ).addTo(map)
+
+    map.fitBounds(
+      [[fromCoords.lat, fromCoords.lng], [toCoords.lat, toCoords.lng]],
+      { padding: [70, 60], maxZoom: 14 },
+    )
+
+    mapRef.current = map
+    return () => { map.remove(); mapRef.current = null }
+  }, [])
+
+  return <div ref={containerRef} className="w-full h-full" />
+}
+
+// ── Fare result full-screen modal ────────────────────────────────────────────
+function FareModal({ from, to, fromCoords, toCoords, result, activeBanner, onClose }) {
+  return (
+    <div className="absolute inset-0 z-50 flex flex-col bg-white">
+
+      {/* Map — flex-1 fills remaining space */}
+      <div className="flex-1 relative">
+        <RouteMapView fromCoords={fromCoords} toCoords={toCoords} />
+      </div>
+
+      {/* Back button — z-[1001] clears Leaflet's internal z-index of 1000 */}
+      <button
+        onClick={onClose}
+        className="absolute top-12 left-4 z-[1001] w-10 h-10 bg-white rounded-2xl shadow-float flex items-center justify-center text-gray-700 hover:bg-gray-50 transition-colors"
+      >
+        <ArrowLeft size={18} />
+      </button>
+
+      {/* Fare info panel */}
+      <div className="bg-white shrink-0 px-5 pt-5 pb-10 border-t border-gray-100">
+
+        {/* From → To pills */}
+        <div className="flex items-center gap-2 mb-5">
+          <div className="flex items-center gap-2 flex-1 min-w-0 bg-gray-50 rounded-2xl px-3 py-2.5">
+            <div className="relative shrink-0">
+              <span className="w-2.5 h-2.5 rounded-full bg-primary-500 block relative z-10" />
+              <span className="absolute inset-0 rounded-full bg-primary-400 animate-ping opacity-50" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[9px] font-bold text-primary-600 uppercase tracking-widest leading-none mb-0.5">From</p>
+              <p className="text-[13px] font-bold text-gray-900 truncate leading-tight">{from}</p>
+            </div>
+          </div>
+
+          <CaretRight size={14} className="text-gray-300 shrink-0" />
+
+          <div className="flex items-center gap-2 flex-1 min-w-0 bg-gray-50 rounded-2xl px-3 py-2.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-gray-800 block shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[9px] font-bold text-gray-400 uppercase tracking-widest leading-none mb-0.5">To</p>
+              <p className="text-[13px] font-bold text-gray-900 truncate leading-tight">{to}</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Fare */}
+        <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest leading-none mb-2">Suggested fare</p>
+        <div className="flex items-end gap-3 mb-3">
+          <p className="text-[48px] font-extrabold text-gray-900 leading-none tracking-[-2px]">৳{result.min}–{result.max}</p>
+          <span className="mb-1 bg-primary-50 border border-primary-100 text-primary-700 text-[11px] font-bold px-2.5 py-1 rounded-full">
+            Avg ৳{result.avg}
+          </span>
+        </div>
+
+        {/* Meta */}
+        <div className="flex items-center gap-2 mb-4">
+          <span className="flex items-center gap-1 text-[11px] text-gray-400 font-medium">
+            <Users size={11} /> {result.reports} reports
+          </span>
+          <span className="text-gray-300">·</span>
+          <span className="text-[11px] text-gray-400 font-medium">Last: {result.lastReport}</span>
+        </div>
+
+        {/* Condition banner */}
+        {activeBanner && (
+          <div className={`mb-4 flex items-start gap-2.5 px-3.5 py-3 rounded-2xl border ${activeBanner.bg} ${activeBanner.border}`}>
+            <activeBanner.Icon size={14} className={`${activeBanner.icon_color} shrink-0 mt-[1px]`} />
+            <p className={`text-[11px] font-semibold leading-snug ${activeBanner.text_color}`}>{activeBanner.text}</p>
+          </div>
+        )}
+
+        {/* CTA */}
+        <Link
+          to="/submit"
+          className="w-full flex items-center justify-center bg-primary-600 text-white text-[15px] font-bold py-4 rounded-2xl"
+        >
+          Submit your fare
+        </Link>
+
+      </div>
+    </div>
+  )
+}
+
 // ── Home page ───────────────────────────────────────────────────────────────
 export default function HomePage() {
   const [destination, setDestination]   = useState('')
@@ -263,10 +440,12 @@ export default function HomePage() {
   const [fromLabel, setFromLabel]       = useState('Mirpur 10, Dhaka')
   const [locating, setLocating]         = useState(false)
   const [mapCoords, setMapCoords]       = useState({ lat: 23.7735, lng: 90.4095 })
+  const [toCoords, setToCoords]         = useState(null)
   const [activeFilter, setActiveFilter] = useState(getCurrentTimeFilter)
-  const [searchOpen, setSearchOpen]     = useState(false)
+  const [searchMode, setSearchMode]     = useState(null) // null | 'from' | 'to'
+  const [fareModalOpen, setFareModalOpen] = useState(false)
   const [sheetExpanded, setSheetExpanded] = useState(false)
-  const [pinMode, setPinMode]           = useState(null) // null | 'from' | 'to'
+  const [pinMode, setPinMode]           = useState(null)
   const touchStartY = useRef(0)
 
   function handlePinDrop(lat, lng) {
@@ -276,8 +455,11 @@ export default function HomePage() {
       setFromLabel(`${area}, Dhaka`)
       setMapCoords({ lat, lng })
     } else {
+      const found = DHAKA_AREAS.find(a => a.name === area)
       setDestination(area)
+      setToCoords(found ? { lat: found.lat, lng: found.lng } : null)
       setResult({ min: 25, max: 40, avg: 32, reports: 89, lastReport: 'Just now' })
+      setFareModalOpen(true)
     }
     setPinMode(null)
   }
@@ -289,13 +471,22 @@ export default function HomePage() {
 
   const activeBanner = FILTERS.find(f => f.id === activeFilter)?.banner ?? null
 
-  function openSearch() { setSearchOpen(true) }
+  function openSearch(mode) { setSearchMode(mode) }
 
   function closeSearch(spot) {
-    setSearchOpen(false)
-    if (!spot) return
-    setDestination(spot)
-    setResult({ min: 25, max: 40, avg: 32, reports: 89, lastReport: '1h ago' })
+    if (!spot) { setSearchMode(null); return }
+    if (searchMode === 'from') {
+      const found = DHAKA_AREAS.find(a => a.name === spot)
+      setFromLabel(`${spot}, Dhaka`)
+      if (found) setMapCoords({ lat: found.lat, lng: found.lng })
+    } else {
+      const found = DHAKA_AREAS.find(a => a.name === spot)
+      setDestination(spot)
+      setToCoords(found ? { lat: found.lat, lng: found.lng } : null)
+      setResult({ min: 25, max: 40, avg: 32, reports: 89, lastReport: '1h ago' })
+      setFareModalOpen(true)
+    }
+    setSearchMode(null)
   }
 
   function handleLocate() {
@@ -321,6 +512,7 @@ export default function HomePage() {
         <MapView
           lat={mapCoords.lat}
           lng={mapCoords.lng}
+          toCoords={toCoords}
           onPinDrop={handlePinDrop}
         />
       </div>
@@ -345,7 +537,7 @@ export default function HomePage() {
 
         {/* From — big tappable text row */}
         <div className="flex items-center justify-between gap-4 pb-5 border-b-2 border-gray-900/10">
-          <div className="flex-1 min-w-0">
+          <div className="flex-1 min-w-0 cursor-pointer" onClick={() => openSearch('from')}>
             <p className="text-[11px] font-bold text-primary-600 uppercase tracking-widest leading-none mb-2">Currently at</p>
             <p className="text-[34px] font-extrabold text-gray-900 leading-tight truncate tracking-[-0.8px]">
               {fromLabel}
@@ -365,7 +557,7 @@ export default function HomePage() {
 
         {/* To — big tappable text row */}
         <div
-          onClick={openSearch}
+          onClick={() => openSearch('to')}
           className="flex items-center justify-between gap-4 pb-5 border-b-2 border-gray-900/10 cursor-pointer"
         >
           <div className="flex-1 min-w-0">
@@ -376,47 +568,13 @@ export default function HomePage() {
           </div>
           {destination
             ? <button
-                onClick={e => { e.stopPropagation(); setDestination(''); setResult(null) }}
+                onClick={e => { e.stopPropagation(); setDestination(''); setToCoords(null); setResult(null); setFareModalOpen(false) }}
                 className="shrink-0 w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center text-gray-600 font-bold hover:bg-gray-300 transition-colors"
               >×</button>
             : null
           }
         </div>
 
-        {/* Fare result */}
-        {result && (
-          <div className="bg-white rounded-2xl px-4 py-3.5 shadow-float">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-0.5">
-                  Suggested fare · {destination}
-                </p>
-                <p className="text-[38px] font-bold text-gray-900 leading-none tracking-tight">
-                  ৳{result.min}–{result.max}
-                </p>
-                <div className="flex items-center gap-3 mt-1.5">
-                  <span className="flex items-center gap-1 text-[11px] text-gray-500 font-medium">
-                    <Users size={11} /> {result.reports} reports
-                  </span>
-                  <span className="text-[11px] text-gray-400">·</span>
-                  <span className="text-[11px] text-primary-600 font-semibold">Avg ৳{result.avg}</span>
-                </div>
-              </div>
-              <Link to="/submit" className="shrink-0 flex flex-col items-end gap-1.5">
-                <span className="bg-primary-600 text-white text-[10px] font-bold uppercase tracking-wide px-2.5 py-1 rounded-xl">
-                  Fair fare
-                </span>
-                <span className="text-[11px] text-gray-400 font-medium hover:text-primary-600 transition-colors">
-                  Submit yours →
-                </span>
-              </Link>
-            </div>
-            <div className="mt-2.5 pt-2.5 border-t border-gray-100 flex items-center justify-between">
-              <span className="text-[10px] text-gray-400 font-medium">Last report · {result.lastReport}</span>
-              <span className="text-[10px] text-gray-500 font-medium">Show → Negotiate → Submit</span>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Scrim — dims map + search when sheet is expanded */}
@@ -504,7 +662,14 @@ export default function HomePage() {
             {POPULAR_FARES.map((fare, i) => (
               <button
                 key={fare.id}
-                onClick={() => { closeSearch(fare.to); setSheetExpanded(false) }}
+                onClick={() => {
+                  const found = DHAKA_AREAS.find(a => a.name === fare.to)
+                  setDestination(fare.to)
+                  setToCoords(found ? { lat: found.lat, lng: found.lng } : null)
+                  setResult({ min: fare.min, max: fare.max, avg: Math.round((fare.min + fare.max) / 2), reports: fare.reports, lastReport: fare.lastReport })
+                  setFareModalOpen(true)
+                  setSheetExpanded(false)
+                }}
                 className={`w-full flex items-center gap-4 px-4 py-4 text-left hover:bg-gray-50 active:bg-gray-100 transition-colors ${i < POPULAR_FARES.length - 1 ? 'border-b border-gray-100' : ''}`}
               >
                 {/* Icon */}
@@ -580,9 +745,27 @@ export default function HomePage() {
         </div>
       )}
 
+      {/* Fare modal */}
+      {fareModalOpen && result && toCoords && (
+        <FareModal
+          from={fromLabel}
+          to={destination}
+          fromCoords={mapCoords}
+          toCoords={toCoords}
+          result={result}
+          activeBanner={activeBanner}
+          onClose={() => setFareModalOpen(false)}
+        />
+      )}
+
       {/* Search overlay — mounts on top of everything */}
-      {searchOpen && (
-        <SearchOverlay fromLabel={fromLabel} onClose={closeSearch} />
+      {searchMode && (
+        <SearchOverlay
+          fromLabel={fromLabel}
+          toLabel={destination}
+          mode={searchMode}
+          onClose={closeSearch}
+        />
       )}
 
     </div>
