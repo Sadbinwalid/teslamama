@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import {
   NavigationArrow, CaretRight, CaretDown, CaretUp, ArrowLeft,
-  Clock, Users, Lightning, Moon, CloudRain, Sun, MapPin, MagnifyingGlass,
+  Clock, Users, Lightning, Moon, CloudRain, Sun, MapPin, MagnifyingGlass, Plus,
 } from '@phosphor-icons/react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -108,6 +108,9 @@ function MapView({ lat, lng, onPinDrop }) {
   const containerRef = useRef(null)
   const mapRef       = useRef(null)
   const markerRef    = useRef(null)
+  const pinDropRef   = useRef(onPinDrop)
+
+  useEffect(() => { pinDropRef.current = onPinDrop }, [onPinDrop])
 
   useEffect(() => {
     if (mapRef.current) return
@@ -138,7 +141,7 @@ function MapView({ lat, lng, onPinDrop }) {
     map.on('click', (e) => {
       const { lat: clat, lng: clng } = e.latlng
       markerRef.current.setLatLng([clat, clng])
-      onPinDrop?.(clat, clng)
+      pinDropRef.current?.(clat, clng)
     })
 
     mapRef.current = map
@@ -263,7 +266,26 @@ export default function HomePage() {
   const [activeFilter, setActiveFilter] = useState(getCurrentTimeFilter)
   const [searchOpen, setSearchOpen]     = useState(false)
   const [sheetExpanded, setSheetExpanded] = useState(false)
+  const [pinMode, setPinMode]           = useState(null) // null | 'from' | 'to'
   const touchStartY = useRef(0)
+
+  function handlePinDrop(lat, lng) {
+    if (!pinMode) return
+    const area = nearestArea(lat, lng)
+    if (pinMode === 'from') {
+      setFromLabel(`${area}, Dhaka`)
+      setMapCoords({ lat, lng })
+    } else {
+      setDestination(area)
+      setResult({ min: 25, max: 40, avg: 32, reports: 89, lastReport: 'Just now' })
+    }
+    setPinMode(null)
+  }
+
+  function enterPinMode(mode) {
+    setPinMode(mode)
+    setSheetExpanded(false)
+  }
 
   const activeBanner = FILTERS.find(f => f.id === activeFilter)?.banner ?? null
 
@@ -299,11 +321,7 @@ export default function HomePage() {
         <MapView
           lat={mapCoords.lat}
           lng={mapCoords.lng}
-          onPinDrop={(lat, lng) => {
-            const area = nearestArea(lat, lng)
-            setFromLabel(`${area}, Dhaka`)
-            setMapCoords({ lat, lng })
-          }}
+          onPinDrop={handlePinDrop}
         />
       </div>
 
@@ -312,106 +330,58 @@ export default function HomePage() {
 
 
       {/* ── Search section ── */}
-      <div className="relative z-10 px-4 pt-8 space-y-5">
+      <div className="relative z-10 px-4 pt-10 space-y-4">
 
-        <div>
-          <p className="text-[13px] font-semibold text-gray-400 leading-none mb-2">{getGreeting()}, Sadbin</p>
-          <h1 className="text-[38px] font-extrabold text-gray-900 leading-[1.1] tracking-[-1.5px]">
-            Where are you<br />headed today?
-          </h1>
+        <div className="flex items-center justify-between">
+          <p className="text-[13px] font-semibold text-gray-400 leading-none">{getGreeting()}, Sadbin</p>
+          <Link
+            to="/submit"
+            className="flex items-center gap-1.5 bg-gray-900 text-white text-[12px] font-bold px-3 py-1.5 rounded-full"
+          >
+            <Plus size={12} weight="bold" />
+            Add fare
+          </Link>
         </div>
 
-        {/* Time / Weather filter chips */}
-        <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 pb-0.5">
-          {FILTERS.map((f) => {
-            const isActive = activeFilter === f.id
-            return (
-              <button
-                key={f.id}
-                onClick={() => setActiveFilter(f.id)}
-                className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-semibold transition-all ${
-                  isActive
-                    ? FILTER_ACTIVE_STYLE
-                    : 'bg-gray-100 text-gray-500 border-gray-100 hover:bg-gray-200'
-                }`}
-              >
-                <f.Icon size={11} />
-                {f.label}
-              </button>
-            )
-          })}
-        </div>
-
-        {/* Search card — tap anywhere to open search overlay */}
-        <div
-          onClick={openSearch}
-          className="bg-white rounded-3xl shadow-float cursor-pointer"
-        >
-          <div className="flex items-stretch gap-5 px-6 py-6">
-
-            {/* Route connector track */}
-            <div className="flex flex-col items-center pt-2 shrink-0">
-              <div className="relative flex items-center justify-center">
-                <span className="w-4 h-4 rounded-full bg-primary-500 block relative z-10" />
-                <span className="absolute w-4 h-4 rounded-full bg-primary-400 animate-ping opacity-50" />
-              </div>
-              <span className="w-0.5 flex-1 my-3" style={{ background: 'repeating-linear-gradient(to bottom, #d1d5db 0px, #d1d5db 5px, transparent 5px, transparent 10px)' }} />
-              <span className="w-4 h-4 rounded-full border-2 border-gray-300 block" />
-            </div>
-
-            {/* From + To fields */}
-            <div className="flex-1 min-w-0 flex flex-col gap-5">
-
-              {/* From */}
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold text-primary-600 uppercase tracking-widest leading-none mb-2">From</p>
-                  <p className="text-[18px] font-bold text-gray-900 truncate leading-snug">{fromLabel}</p>
-                </div>
-                <button
-                  onClick={e => { e.stopPropagation(); handleLocate() }}
-                  disabled={locating}
-                  className="shrink-0 w-10 h-10 rounded-2xl bg-gray-50 border border-gray-100 flex items-center justify-center text-gray-400 hover:text-primary-600 hover:border-primary-200 transition-colors"
-                >
-                  {locating
-                    ? <span className="w-3.5 h-3.5 rounded-full border-2 border-gray-300 border-t-primary-500 animate-spin" />
-                    : <NavigationArrow size={15} />
-                  }
-                </button>
-              </div>
-
-              {/* Divider */}
-              <div className="h-px bg-gray-100" />
-
-              {/* To */}
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold text-gray-400 uppercase tracking-widest leading-none mb-2">To</p>
-                  <p className={`text-[18px] font-bold leading-snug truncate ${destination ? 'text-gray-900' : 'text-gray-300'}`}>
-                    {destination || 'Where to?'}
-                  </p>
-                </div>
-                {destination && (
-                  <button
-                    onClick={e => { e.stopPropagation(); setDestination(''); setResult(null) }}
-                    className="shrink-0 w-7 h-7 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 text-sm font-bold hover:bg-gray-200 transition-colors"
-                  >×</button>
-                )}
-              </div>
-
-            </div>
-          </div>
-        </div>
-
-        {/* Active filter banner */}
-        {activeBanner && (
-          <div className={`flex items-start gap-2.5 px-3.5 py-3 rounded-2xl border ${activeBanner.bg} ${activeBanner.border}`}>
-            <activeBanner.Icon size={15} className={`${activeBanner.icon_color} shrink-0 mt-[1px]`} />
-            <p className={`text-[12px] font-semibold leading-snug ${activeBanner.text_color}`}>
-              {activeBanner.text}
+        {/* From — big tappable text row */}
+        <div className="flex items-center justify-between gap-4 pb-5 border-b-2 border-gray-900/10">
+          <div className="flex-1 min-w-0">
+            <p className="text-[11px] font-bold text-primary-600 uppercase tracking-widest leading-none mb-2">Currently at</p>
+            <p className="text-[34px] font-extrabold text-gray-900 leading-tight truncate tracking-[-0.8px]">
+              {fromLabel}
             </p>
           </div>
-        )}
+          <button
+            onClick={handleLocate}
+            disabled={locating}
+            className="shrink-0 w-10 h-10 rounded-2xl bg-gray-100 flex items-center justify-center text-gray-700 hover:bg-gray-200 transition-colors"
+          >
+            {locating
+              ? <span className="w-3.5 h-3.5 rounded-full border-2 border-gray-300 border-t-gray-700 animate-spin" />
+              : <NavigationArrow size={18} />
+            }
+          </button>
+        </div>
+
+        {/* To — big tappable text row */}
+        <div
+          onClick={openSearch}
+          className="flex items-center justify-between gap-4 pb-5 border-b-2 border-gray-900/10 cursor-pointer"
+        >
+          <div className="flex-1 min-w-0">
+            <p className="text-[11px] font-bold text-gray-400 uppercase tracking-widest leading-none mb-2">Heading to</p>
+            <p className={`text-[34px] font-extrabold leading-tight truncate tracking-[-0.8px] ${destination ? 'text-gray-900' : 'text-gray-300'}`}>
+              {destination || 'Tap to add'}
+            </p>
+          </div>
+          {destination
+            ? <button
+                onClick={e => { e.stopPropagation(); setDestination(''); setResult(null) }}
+                className="shrink-0 w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center text-gray-600 font-bold hover:bg-gray-300 transition-colors"
+              >×</button>
+            : null
+          }
+        </div>
 
         {/* Fare result */}
         {result && (
@@ -483,12 +453,11 @@ export default function HomePage() {
         </div>
 
         {/* Header */}
-        <div className="flex items-center justify-between px-4 pb-5 shrink-0">
+        <div className="flex items-center justify-between px-4 pb-3 shrink-0">
           <div>
             <p className="text-gray-400 text-[10px] font-semibold uppercase tracking-[0.14em] leading-none mb-1">Dhaka · Live data</p>
             <p className="text-gray-900 text-[20px] font-bold tracking-[-0.3px]">Popular Routes</p>
           </div>
-          {/* Live report count — shows data is community-backed */}
           <div className="flex items-center gap-1.5 bg-primary-50 border border-primary-100 px-2.5 py-1.5 rounded-xl">
             <span className="relative flex h-2 w-2">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary-400 opacity-75" />
@@ -497,6 +466,37 @@ export default function HomePage() {
             <span className="text-[11px] font-bold text-primary-700">1.2k reports</span>
           </div>
         </div>
+
+        {/* Time / condition filter chips */}
+        <div className="flex gap-1.5 overflow-x-auto no-scrollbar px-4 pb-4 shrink-0">
+          {FILTERS.map((f) => {
+            const isActive = activeFilter === f.id
+            return (
+              <button
+                key={f.id}
+                onClick={() => setActiveFilter(f.id)}
+                className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-semibold transition-all ${
+                  isActive
+                    ? FILTER_ACTIVE_STYLE
+                    : 'bg-gray-100 text-gray-500 border-gray-100 hover:bg-gray-200'
+                }`}
+              >
+                <f.Icon size={11} />
+                {f.label}
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Active filter banner */}
+        {activeBanner && (
+          <div className={`mx-4 mb-3 flex items-start gap-2.5 px-3.5 py-3 rounded-2xl border shrink-0 ${activeBanner.bg} ${activeBanner.border}`}>
+            <activeBanner.Icon size={15} className={`${activeBanner.icon_color} shrink-0 mt-[1px]`} />
+            <p className={`text-[12px] font-semibold leading-snug ${activeBanner.text_color}`}>
+              {activeBanner.text}
+            </p>
+          </div>
+        )}
 
         {/* ── Expanded: vertical full list ── */}
         {sheetExpanded && (
@@ -556,6 +556,29 @@ export default function HomePage() {
           </div>
         )}
       </div>
+
+      {/* Pin mode instruction bar */}
+      {pinMode && (
+        <div className="absolute bottom-24 left-4 right-4 z-30 bg-gray-900 rounded-2xl px-5 py-4 flex items-center justify-between shadow-float">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+              <MapPin size={16} className="text-white" />
+            </div>
+            <div>
+              <p className="text-[14px] font-bold text-white leading-tight">Tap the map to pin</p>
+              <p className="text-[11px] text-gray-400 mt-0.5">
+                {pinMode === 'from' ? 'Setting your pickup location' : 'Setting your destination'}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => setPinMode(null)}
+            className="text-[12px] font-bold text-gray-400 hover:text-white transition-colors ml-4"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
 
       {/* Search overlay — mounts on top of everything */}
       {searchOpen && (
