@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react'
-import { LogOut, Camera, MapPin, Phone, ChevronDown } from 'lucide-react'
+import { SignOut, Camera, MapPin, Phone, CaretDown } from '@phosphor-icons/react'
 import Card from '../components/ui/Card'
 import Badge from '../components/ui/Badge'
 
@@ -46,7 +46,7 @@ function Accordion({ title, badge, rightSlot, children }) {
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {rightSlot}
-          <ChevronDown size={16} className={`text-gray-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+          <CaretDown size={16} className={`text-gray-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
         </div>
       </button>
       {open && <div className="border-t border-gray-100">{children}</div>}
@@ -292,7 +292,7 @@ export default function ProfilePage() {
         onClick={() => setShowLogoutModal(true)}
         className="w-full flex items-center justify-center gap-2 bg-white border border-gray-200 rounded-2xl py-3.5 text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors shadow-card"
       >
-        <LogOut size={16} />
+        <SignOut size={16} />
         Log Out
       </button>
 

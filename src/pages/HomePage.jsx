@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowUpDown, Navigation2, ChevronRight,
-  Clock3, Users, ArrowRight, Zap, Moon, CloudRain, Sun,
-} from 'lucide-react'
+  NavigationArrow, CaretRight, CaretDown, CaretUp, ArrowLeft,
+  Clock, Users, Lightning, Moon, CloudRain, Sun, MapPin, MagnifyingGlass,
+} from '@phosphor-icons/react'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
 
 const DHAKA_AREAS = [
   { name: 'Mirpur 10',    lat: 23.8223, lng: 90.3654 },
@@ -43,74 +45,35 @@ function getCurrentTimeFilter() {
   return 'now'
 }
 
+function getGreeting() {
+  const h = new Date().getHours()
+  if (h >= 5  && h < 12) return 'Good morning'
+  if (h >= 12 && h < 17) return 'Good afternoon'
+  if (h >= 17 && h < 21) return 'Good evening'
+  return 'Good night'
+}
+
 const FILTERS = [
+  { id: 'now',          label: 'Now',          Icon: Sun,        banner: null },
   {
-    id: 'now',
-    label: 'Now',
-    Icon: Sun,
-    banner: null,
+    id: 'morning_rush', label: 'Morning Rush',  Icon: Lightning,
+    banner: { text: 'Morning rush hour (7–10am) · Expect fares 20–30% higher than usual', bg: 'bg-amber-50', border: 'border-amber-200', text_color: 'text-amber-800', icon_color: 'text-amber-500', Icon: Lightning },
   },
   {
-    id: 'morning_rush',
-    label: 'Morning Rush',
-    Icon: Zap,
-    banner: {
-      text: 'Morning rush hour (7–10am) · Expect fares 20–30% higher than usual',
-      bg: 'bg-amber-50',
-      border: 'border-amber-200',
-      text_color: 'text-amber-800',
-      icon_color: 'text-amber-500',
-      Icon: Zap,
-    },
+    id: 'evening_rush', label: 'Evening Rush',  Icon: Lightning,
+    banner: { text: 'Evening rush hour (5–8pm) · Expect fares 20–30% higher than usual', bg: 'bg-amber-50', border: 'border-amber-200', text_color: 'text-amber-800', icon_color: 'text-amber-500', Icon: Lightning },
   },
   {
-    id: 'evening_rush',
-    label: 'Evening Rush',
-    Icon: Zap,
-    banner: {
-      text: 'Evening rush hour (5–8pm) · Expect fares 20–30% higher than usual',
-      bg: 'bg-amber-50',
-      border: 'border-amber-200',
-      text_color: 'text-amber-800',
-      icon_color: 'text-amber-500',
-      Icon: Zap,
-    },
+    id: 'night',        label: 'Late Night',    Icon: Moon,
+    banner: { text: 'Late night (after 10pm) · Drivers typically charge 15–20% extra', bg: 'bg-indigo-50', border: 'border-indigo-200', text_color: 'text-indigo-800', icon_color: 'text-indigo-400', Icon: Moon },
   },
   {
-    id: 'night',
-    label: 'Late Night',
-    Icon: Moon,
-    banner: {
-      text: 'Late night (after 10pm) · Drivers typically charge 15–20% extra',
-      bg: 'bg-indigo-50',
-      border: 'border-indigo-200',
-      text_color: 'text-indigo-800',
-      icon_color: 'text-indigo-400',
-      Icon: Moon,
-    },
-  },
-  {
-    id: 'rainy',
-    label: 'Rainy Day',
-    Icon: CloudRain,
-    banner: {
-      text: 'Rainy conditions · Expect 10–20% surge and longer wait times',
-      bg: 'bg-sky-50',
-      border: 'border-sky-200',
-      text_color: 'text-sky-800',
-      icon_color: 'text-sky-500',
-      Icon: CloudRain,
-    },
+    id: 'rainy',        label: 'Rainy Day',     Icon: CloudRain,
+    banner: { text: 'Rainy conditions · Expect 10–20% surge and longer wait times', bg: 'bg-sky-50', border: 'border-sky-200', text_color: 'text-sky-800', icon_color: 'text-sky-500', Icon: CloudRain },
   },
 ]
 
-const FILTER_ACTIVE_STYLES = {
-  morning_rush: 'bg-amber-500 text-white border-amber-500',
-  evening_rush: 'bg-amber-500 text-white border-amber-500',
-  night:        'bg-indigo-600 text-white border-indigo-600',
-  rainy:        'bg-sky-500 text-white border-sky-500',
-  now:          'bg-gray-900 text-white border-gray-900',
-}
+const FILTER_ACTIVE_STYLE = 'bg-gray-900 text-white border-gray-900'
 
 const POPULAR_FARES = [
   { id: 1, from: 'Mirpur 10',  to: 'Farmgate',  min: 30, max: 45, reports: 112, min_time: 18, lastReport: '45m ago' },
@@ -121,31 +84,196 @@ const POPULAR_FARES = [
   { id: 6, from: 'Old Dhaka',  to: 'Sadarghat', min: 15, max: 25, reports: 48,  min_time: 8,  lastReport: '5h ago'  },
 ]
 
-const QUICK_SPOTS = ['Farmgate', 'Shahbagh', 'Gulshan 2', 'Banani', 'Dhanmondi', 'Motijheel']
+const ALL_SPOTS = [
+  'Farmgate', 'Shahbagh', 'Gulshan 2', 'Banani', 'Dhanmondi', 'Motijheel',
+  'Mirpur 10', 'Uttara', 'Mohakhali', 'Karwan Bazar', 'Tejgaon',
+  'Badda', 'Rampura', 'Old Dhaka', 'Sadarghat', 'Gulshan 1',
+]
 
-const CARD_W = 'w-[300px]'
+// ── Clean Leaflet map (CartoDB Positron) ────────────────────────────────────
+const PIN_ICON = L.divIcon({
+  className: '',
+  iconAnchor: [14, 36],
+  html: `
+    <div style="position:relative;width:28px;height:36px;filter:drop-shadow(0 2px 6px rgba(0,0,0,0.22))">
+      <svg viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg" width="28" height="36">
+        <path d="M14 0C6.268 0 0 6.268 0 14c0 9.333 14 22 14 22s14-12.667 14-22C28 6.268 21.732 0 14 0z" fill="#059669"/>
+        <circle cx="14" cy="14" r="6" fill="white"/>
+      </svg>
+    </div>
+  `,
+})
 
+function MapView({ lat, lng, onPinDrop }) {
+  const containerRef = useRef(null)
+  const mapRef       = useRef(null)
+  const markerRef    = useRef(null)
+
+  useEffect(() => {
+    if (mapRef.current) return
+
+    const map = L.map(containerRef.current, {
+      center: [lat, lng],
+      zoom: 12,
+      zoomControl: false,
+      attributionControl: false,
+      scrollWheelZoom: true,
+      dragging: true,
+      touchZoom: true,
+      doubleClickZoom: true,
+    })
+
+    L.tileLayer(
+      'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+      { subdomains: 'abcd', maxZoom: 19 },
+    ).addTo(map)
+
+    // Zoom control bottom-right so it doesn't overlap the search card
+    L.control.zoom({ position: 'bottomright' }).addTo(map)
+
+    // Initial pin
+    markerRef.current = L.marker([lat, lng], { icon: PIN_ICON }).addTo(map)
+
+    // Tap to drop pin and reverse-geocode to nearest area
+    map.on('click', (e) => {
+      const { lat: clat, lng: clng } = e.latlng
+      markerRef.current.setLatLng([clat, clng])
+      onPinDrop?.(clat, clng)
+    })
+
+    mapRef.current = map
+    return () => { map.remove(); mapRef.current = null; markerRef.current = null }
+  }, [])
+
+  // Fly to new location when GPS updates
+  useEffect(() => {
+    if (!mapRef.current) return
+    mapRef.current.flyTo([lat, lng], Math.max(mapRef.current.getZoom(), 14), { duration: 1 })
+    markerRef.current?.setLatLng([lat, lng])
+  }, [lat, lng])
+
+  return <div ref={containerRef} className="w-full h-full" />
+}
+
+// ── Full-screen search overlay ──────────────────────────────────────────────
+function SearchOverlay({ fromLabel, onClose }) {
+  const [query, setQuery] = useState('')
+  const inputRef = useRef(null)
+
+  useEffect(() => {
+    inputRef.current?.focus()
+  }, [])
+
+  const results = query.trim()
+    ? ALL_SPOTS.filter(s => s.toLowerCase().includes(query.toLowerCase()))
+    : ALL_SPOTS
+
+  return (
+    <div className="absolute inset-0 z-50 bg-white flex flex-col">
+
+      {/* Top bar */}
+      <div className="flex items-center gap-3 px-4 pt-10 pb-4 border-b border-gray-100">
+        <button
+          onClick={() => onClose(null)}
+          className="w-9 h-9 rounded-2xl bg-gray-100 flex items-center justify-center text-gray-600 hover:bg-gray-200 transition-colors shrink-0"
+        >
+          <ArrowLeft size={18} />
+        </button>
+        <p className="text-[17px] font-bold text-gray-900 tracking-[-0.3px]">Search destination</p>
+      </div>
+
+      {/* From / To fields */}
+      <div className="px-4 py-3 space-y-2 border-b border-gray-100">
+
+        {/* From — static */}
+        <div className="flex items-center gap-3 px-3.5 py-2.5 bg-gray-50 rounded-2xl">
+          <div className="relative w-4 h-4 flex items-center justify-center shrink-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-primary-500 block relative z-10" />
+            <span className="absolute w-2.5 h-2.5 rounded-full bg-primary-400 animate-ping opacity-60" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-[10px] font-semibold text-primary-600 uppercase tracking-wider leading-none mb-[3px]">From</p>
+            <p className="text-[13px] font-semibold text-gray-900 truncate leading-tight">{fromLabel}</p>
+          </div>
+        </div>
+
+        {/* To — auto-focused input */}
+        <div className="flex items-center gap-3 px-3.5 py-2.5 bg-gray-50 rounded-2xl border-2 border-primary-200">
+          <div className="w-4 flex items-center justify-center shrink-0">
+            <span className="w-2.5 h-2.5 rounded-full border-2 border-gray-400 block" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider leading-none mb-[3px]">To</p>
+            <input
+              ref={inputRef}
+              type="text"
+              placeholder="Where to?"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              className="w-full text-[13px] font-semibold text-gray-900 placeholder-gray-400 bg-transparent outline-none leading-tight"
+            />
+          </div>
+          {query && (
+            <button
+              onClick={() => setQuery('')}
+              className="shrink-0 w-5 h-5 rounded-full bg-gray-200 flex items-center justify-center text-gray-600 text-xs font-bold"
+            >×</button>
+          )}
+        </div>
+      </div>
+
+      {/* Results list */}
+      <div className="flex-1 overflow-y-auto">
+        <p className="px-4 pt-4 pb-2 text-[10px] font-bold text-gray-400 uppercase tracking-[0.14em]">
+          {query.trim() ? 'Results' : 'Popular spots'}
+        </p>
+
+        {results.length === 0 && (
+          <p className="px-4 py-8 text-center text-[13px] text-gray-400 font-medium">No spots found</p>
+        )}
+
+        {results.map((spot) => (
+          <button
+            key={spot}
+            onClick={() => onClose(spot)}
+            className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-gray-50 active:bg-gray-100 transition-colors text-left border-b border-gray-50"
+          >
+            <div className="w-8 h-8 rounded-xl bg-gray-100 flex items-center justify-center shrink-0">
+              <MapPin size={14} className="text-gray-500" />
+            </div>
+            <div>
+              <p className="text-[14px] font-semibold text-gray-900 leading-tight">{spot}</p>
+              <p className="text-[11px] text-gray-400 font-medium">Dhaka</p>
+            </div>
+            <MagnifyingGlass size={13} className="text-gray-300 ml-auto shrink-0" />
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ── Home page ───────────────────────────────────────────────────────────────
 export default function HomePage() {
-  const [destination, setDestination] = useState('')
-  const [result, setResult]           = useState(null)
-  const [focused, setFocused]         = useState(false)
-  const [fromLabel, setFromLabel]     = useState('Mirpur 10, Dhaka')
-  const [locating, setLocating]       = useState(false)
-  const [mapCoords, setMapCoords]     = useState({ lat: 23.7735, lng: 90.4095 })
+  const [destination, setDestination]   = useState('')
+  const [result, setResult]             = useState(null)
+  const [fromLabel, setFromLabel]       = useState('Mirpur 10, Dhaka')
+  const [locating, setLocating]         = useState(false)
+  const [mapCoords, setMapCoords]       = useState({ lat: 23.7735, lng: 90.4095 })
   const [activeFilter, setActiveFilter] = useState(getCurrentTimeFilter)
+  const [searchOpen, setSearchOpen]     = useState(false)
+  const [sheetExpanded, setSheetExpanded] = useState(false)
+  const touchStartY = useRef(0)
 
   const activeBanner = FILTERS.find(f => f.id === activeFilter)?.banner ?? null
 
-  function handleFind() {
-    if (!destination.trim()) return
-    setResult({ min: 25, max: 40, avg: 32, reports: 89, lastReport: '1h ago' })
-    setFocused(false)
-  }
+  function openSearch() { setSearchOpen(true) }
 
-  function pickSpot(spot) {
+  function closeSearch(spot) {
+    setSearchOpen(false)
+    if (!spot) return
     setDestination(spot)
-    setFocused(false)
-    setResult(null)
+    setResult({ min: 25, max: 40, avg: 32, reports: 89, lastReport: '1h ago' })
   }
 
   function handleLocate() {
@@ -163,37 +291,38 @@ export default function HomePage() {
     )
   }
 
-  const mapSrc = `https://www.openstreetmap.org/export/embed.html?bbox=${mapCoords.lng - 0.06}%2C${mapCoords.lat - 0.06}%2C${mapCoords.lng + 0.06}%2C${mapCoords.lat + 0.06}&layer=mapnik&marker=${mapCoords.lat}%2C${mapCoords.lng}`
-
   return (
     <div className="absolute inset-0 flex flex-col">
 
       {/* Map */}
       <div className="absolute inset-0 z-0">
-        <iframe
-          src={mapSrc}
-          className="w-full h-full border-none"
-          title="Dhaka Map"
-          loading="lazy"
+        <MapView
+          lat={mapCoords.lat}
+          lng={mapCoords.lng}
+          onPinDrop={(lat, lng) => {
+            const area = nearestArea(lat, lng)
+            setFromLabel(`${area}, Dhaka`)
+            setMapCoords({ lat, lng })
+          }}
         />
       </div>
 
-      {/* Top white gradient — fades to transparent at ~48% so center map stays clean */}
-      <div className="absolute inset-x-0 top-0 h-[52%] bg-gradient-to-b from-white via-white/80 to-transparent z-[2] pointer-events-none" />
+      {/* Top white gradient */}
+      <div className="absolute inset-x-0 top-0 h-[44%] bg-gradient-to-b from-white via-white/75 to-transparent z-[2] pointer-events-none" />
 
-      {/* Bottom white gradient — mirrors top, fare cards area */}
-      <div className="absolute inset-x-0 bottom-0 h-[42%] bg-gradient-to-t from-white via-white/80 to-transparent z-[2] pointer-events-none" />
 
       {/* ── Search section ── */}
-      <div className="relative z-10 px-4 pt-6 space-y-3">
+      <div className="relative z-10 px-4 pt-8 space-y-5">
 
-        {/* Title — single line, dark text on white gradient */}
-        <h1 className="text-[30px] font-bold text-gray-900 leading-none tracking-[-0.5px]">
-          Where to go
-        </h1>
+        <div>
+          <p className="text-[13px] font-semibold text-gray-400 leading-none mb-2">{getGreeting()}, Sadbin</p>
+          <h1 className="text-[38px] font-extrabold text-gray-900 leading-[1.1] tracking-[-1.5px]">
+            Where are you<br />headed today?
+          </h1>
+        </div>
 
         {/* Time / Weather filter chips */}
-        <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 pb-0.5">
+        <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 pb-0.5">
           {FILTERS.map((f) => {
             const isActive = activeFilter === f.id
             return (
@@ -202,107 +331,82 @@ export default function HomePage() {
                 onClick={() => setActiveFilter(f.id)}
                 className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-semibold transition-all ${
                   isActive
-                    ? FILTER_ACTIVE_STYLES[f.id]
-                    : 'bg-white/90 text-gray-600 border-gray-200 hover:border-gray-400'
+                    ? FILTER_ACTIVE_STYLE
+                    : 'bg-gray-100 text-gray-500 border-gray-100 hover:bg-gray-200'
                 }`}
               >
-                <f.Icon size={11} strokeWidth={2.5} />
+                <f.Icon size={11} />
                 {f.label}
               </button>
             )
           })}
         </div>
 
-        {/* Search card */}
-        <div className="bg-white rounded-2xl shadow-float overflow-hidden">
+        {/* Search card — tap anywhere to open search overlay */}
+        <div
+          onClick={openSearch}
+          className="bg-white rounded-3xl shadow-float cursor-pointer"
+        >
+          <div className="flex items-stretch gap-5 px-6 py-6">
 
-          {/* From */}
-          <div className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-gray-100">
-            <div className="relative w-4 h-4 flex items-center justify-center shrink-0">
-              <span className="w-2.5 h-2.5 rounded-full bg-primary-500 block relative z-10" />
-              <span className="absolute w-2.5 h-2.5 rounded-full bg-primary-400 animate-ping opacity-60" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-[10px] font-semibold text-primary-600 uppercase tracking-wider leading-none mb-[3px]">From</p>
-              <p className="text-[13px] font-semibold text-gray-900 truncate leading-tight">{fromLabel}</p>
-            </div>
-            <button
-              onClick={handleLocate}
-              disabled={locating}
-              className="shrink-0 w-7 h-7 rounded-xl bg-gray-50 border border-gray-200 flex items-center justify-center text-gray-400 hover:text-primary-600 hover:border-primary-200 transition-colors"
-            >
-              {locating
-                ? <span className="w-3 h-3 rounded-full border-2 border-gray-300 border-t-primary-500 animate-spin" />
-                : <Navigation2 size={12} strokeWidth={2.2} />
-              }
-            </button>
-          </div>
-
-          {/* To */}
-          <div className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-gray-100">
-            <div className="w-4 flex items-center justify-center shrink-0">
-              <span className="w-2.5 h-2.5 rounded-full border-2 border-gray-300 block" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider leading-none mb-[3px]">To</p>
-              <input
-                type="text"
-                placeholder="Where to?"
-                value={destination}
-                onChange={(e) => { setDestination(e.target.value); setResult(null) }}
-                onFocus={() => setFocused(true)}
-                onBlur={() => setTimeout(() => setFocused(false), 160)}
-                onKeyDown={(e) => e.key === 'Enter' && handleFind()}
-                className="w-full text-[13px] font-semibold text-gray-900 placeholder-gray-500 bg-transparent outline-none leading-tight"
-              />
-            </div>
-            {destination ? (
-              <button
-                onClick={() => { setDestination(''); setResult(null) }}
-                className="shrink-0 w-5 h-5 rounded-full bg-gray-200 flex items-center justify-center text-gray-600 text-xs font-bold hover:bg-gray-300 transition-colors"
-              >×</button>
-            ) : (
-              <button className="shrink-0 w-7 h-7 rounded-xl bg-gray-50 border border-gray-200 flex items-center justify-center text-gray-400 hover:text-primary-600 hover:border-primary-200 transition-colors">
-                <ArrowUpDown size={12} strokeWidth={2.2} />
-              </button>
-            )}
-          </div>
-
-          {/* Quick spots */}
-          {focused && !destination && (
-            <div className="px-3.5 py-2.5 border-b border-gray-100 bg-gray-50/60">
-              <p className="text-[9px] font-bold text-gray-400 uppercase tracking-[0.14em] mb-2">Popular spots</p>
-              <div className="flex flex-wrap gap-1.5">
-                {QUICK_SPOTS.map((spot) => (
-                  <button
-                    key={spot}
-                    onMouseDown={() => pickSpot(spot)}
-                    className="text-[11px] font-medium text-gray-600 bg-white border border-gray-200 px-2.5 py-1 rounded-xl hover:border-primary-300 hover:text-primary-700 transition-colors"
-                  >
-                    {spot}
-                  </button>
-                ))}
+            {/* Route connector track */}
+            <div className="flex flex-col items-center pt-2 shrink-0">
+              <div className="relative flex items-center justify-center">
+                <span className="w-4 h-4 rounded-full bg-primary-500 block relative z-10" />
+                <span className="absolute w-4 h-4 rounded-full bg-primary-400 animate-ping opacity-50" />
               </div>
+              <span className="w-0.5 flex-1 my-3" style={{ background: 'repeating-linear-gradient(to bottom, #d1d5db 0px, #d1d5db 5px, transparent 5px, transparent 10px)' }} />
+              <span className="w-4 h-4 rounded-full border-2 border-gray-300 block" />
             </div>
-          )}
 
-          {/* CTA */}
-          <button
-            onClick={handleFind}
-            disabled={!destination.trim()}
-            className="w-full h-11 font-bold text-[13px] tracking-wide transition-all flex items-center justify-center gap-2
-              disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed
-              bg-gray-900 text-white hover:bg-gray-800 active:scale-[0.99]"
-          >
-            <ArrowRight size={15} strokeWidth={2.5} />
-            {destination.trim() ? `Find fare to ${destination}` : 'Enter a destination'}
-          </button>
+            {/* From + To fields */}
+            <div className="flex-1 min-w-0 flex flex-col gap-5">
+
+              {/* From */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold text-primary-600 uppercase tracking-widest leading-none mb-2">From</p>
+                  <p className="text-[18px] font-bold text-gray-900 truncate leading-snug">{fromLabel}</p>
+                </div>
+                <button
+                  onClick={e => { e.stopPropagation(); handleLocate() }}
+                  disabled={locating}
+                  className="shrink-0 w-10 h-10 rounded-2xl bg-gray-50 border border-gray-100 flex items-center justify-center text-gray-400 hover:text-primary-600 hover:border-primary-200 transition-colors"
+                >
+                  {locating
+                    ? <span className="w-3.5 h-3.5 rounded-full border-2 border-gray-300 border-t-primary-500 animate-spin" />
+                    : <NavigationArrow size={15} />
+                  }
+                </button>
+              </div>
+
+              {/* Divider */}
+              <div className="h-px bg-gray-100" />
+
+              {/* To */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold text-gray-400 uppercase tracking-widest leading-none mb-2">To</p>
+                  <p className={`text-[18px] font-bold leading-snug truncate ${destination ? 'text-gray-900' : 'text-gray-300'}`}>
+                    {destination || 'Where to?'}
+                  </p>
+                </div>
+                {destination && (
+                  <button
+                    onClick={e => { e.stopPropagation(); setDestination(''); setResult(null) }}
+                    className="shrink-0 w-7 h-7 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 text-sm font-bold hover:bg-gray-200 transition-colors"
+                  >×</button>
+                )}
+              </div>
+
+            </div>
+          </div>
         </div>
 
-        {/* Active filter banner — prominent, full width */}
+        {/* Active filter banner */}
         {activeBanner && (
           <div className={`flex items-start gap-2.5 px-3.5 py-3 rounded-2xl border ${activeBanner.bg} ${activeBanner.border}`}>
-            <activeBanner.Icon size={15} strokeWidth={2.5} className={`${activeBanner.icon_color} shrink-0 mt-[1px]`} />
+            <activeBanner.Icon size={15} className={`${activeBanner.icon_color} shrink-0 mt-[1px]`} />
             <p className={`text-[12px] font-semibold leading-snug ${activeBanner.text_color}`}>
               {activeBanner.text}
             </p>
@@ -322,7 +426,7 @@ export default function HomePage() {
                 </p>
                 <div className="flex items-center gap-3 mt-1.5">
                   <span className="flex items-center gap-1 text-[11px] text-gray-500 font-medium">
-                    <Users size={11} strokeWidth={2} /> {result.reports} reports
+                    <Users size={11} /> {result.reports} reports
                   </span>
                   <span className="text-[11px] text-gray-400">·</span>
                   <span className="text-[11px] text-primary-600 font-semibold">Avg ৳{result.avg}</span>
@@ -345,89 +449,118 @@ export default function HomePage() {
         )}
       </div>
 
-      {/* ── Bottom fare cards ── */}
-      <div className="absolute bottom-4 left-0 right-0 z-10">
+      {/* Scrim — dims map + search when sheet is expanded */}
+      {sheetExpanded && (
+        <div
+          className="absolute inset-0 z-[19] bg-black/30 transition-opacity duration-300"
+          onClick={() => setSheetExpanded(false)}
+        />
+      )}
 
-        {/* Section header */}
-        <div className="flex items-end justify-between px-4 mb-2">
+      {/* ── Bottom sheet ── */}
+      <div
+        className="absolute left-0 right-0 bottom-0 z-20 flex flex-col bg-white rounded-t-3xl shadow-2xl transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
+        style={{
+          height: '82vh',
+          transform: sheetExpanded ? 'translateY(0)' : 'translateY(calc(82vh - 96px))',
+        }}
+      >
+        {/* Arrow handle — tap or swipe to expand/collapse */}
+        <div
+          className="flex justify-center pt-3 pb-1 cursor-pointer shrink-0"
+          onTouchStart={e => { touchStartY.current = e.touches[0].clientY }}
+          onTouchEnd={e => {
+            const delta = touchStartY.current - e.changedTouches[0].clientY
+            if (delta > 50)  setSheetExpanded(true)
+            if (delta < -50) setSheetExpanded(false)
+          }}
+          onClick={() => setSheetExpanded(v => !v)}
+        >
+          {sheetExpanded
+            ? <CaretDown size={20} className="text-gray-400" />
+            : <CaretUp   size={20} className="text-gray-400" />
+          }
+        </div>
+
+        {/* Header */}
+        <div className="flex items-center justify-between px-4 pb-5 shrink-0">
           <div>
             <p className="text-gray-400 text-[10px] font-semibold uppercase tracking-[0.14em] leading-none mb-1">Dhaka · Live data</p>
-            <p className="text-gray-900 text-[17px] font-bold tracking-[-0.2px]">Popular Routes</p>
+            <p className="text-gray-900 text-[20px] font-bold tracking-[-0.3px]">Popular Routes</p>
           </div>
-          <Link to="/fares" className="flex items-center gap-0.5 text-gray-400 hover:text-gray-900 text-[12px] font-semibold transition-colors pb-0.5">
-            All <ChevronRight size={13} strokeWidth={2.5} />
-          </Link>
+          {/* Live report count — shows data is community-backed */}
+          <div className="flex items-center gap-1.5 bg-primary-50 border border-primary-100 px-2.5 py-1.5 rounded-xl">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-primary-500" />
+            </span>
+            <span className="text-[11px] font-bold text-primary-700">1.2k reports</span>
+          </div>
         </div>
 
-        {/* Snap scroll fare cards — 16px space both sides via px-4 + trailing spacer */}
-        <div className="flex gap-2 overflow-x-auto px-4 pb-0 no-scrollbar snap-x snap-mandatory scroll-smooth">
-          {POPULAR_FARES.map((fare) => (
-            <button
-              key={fare.id}
-              onClick={() => { setDestination(fare.to); setResult(null) }}
-              className={`${CARD_W} shrink-0 bg-white rounded-2xl p-4 flex flex-col gap-3 shadow-float hover:-translate-y-0.5 active:scale-[0.98] transition-all text-left snap-start`}
-            >
-              {/* Header: icon + time */}
-              <div className="flex items-center justify-between">
-                <div className="w-9 h-9 rounded-2xl bg-primary-50 border border-primary-100 flex items-center justify-center">
-                  <span className="text-lg leading-none">🛺</span>
+        {/* ── Expanded: vertical full list ── */}
+        {sheetExpanded && (
+          <div className="flex-1 overflow-y-auto pb-8">
+            {POPULAR_FARES.map((fare, i) => (
+              <button
+                key={fare.id}
+                onClick={() => { closeSearch(fare.to); setSheetExpanded(false) }}
+                className={`w-full flex items-center gap-4 px-4 py-4 text-left hover:bg-gray-50 active:bg-gray-100 transition-colors ${i < POPULAR_FARES.length - 1 ? 'border-b border-gray-100' : ''}`}
+              >
+                {/* Icon */}
+                <div className="w-11 h-11 rounded-2xl bg-primary-50 border border-primary-100 flex items-center justify-center shrink-0">
+                  <span className="text-xl leading-none">🛺</span>
                 </div>
-                <span className="flex items-center gap-1 text-[10px] font-semibold text-gray-400 bg-gray-50 border border-gray-100 px-2 py-1 rounded-xl">
-                  <Clock3 size={9} strokeWidth={2.2} />
-                  ~{fare.min_time} min
-                </span>
-              </div>
 
-              {/* Route */}
-              <div className="flex items-start gap-2.5">
-                <div className="flex flex-col items-center pt-1 gap-[3px] shrink-0">
-                  <span className="w-2 h-2 rounded-full bg-primary-500" />
-                  <span className="w-px h-6 bg-gray-200" />
-                  <span className="w-2 h-2 rounded-full border-2 border-gray-400" />
+                {/* Route + meta */}
+                <div className="flex-1 min-w-0">
+                  <p className="text-[14px] font-bold text-gray-900 leading-tight">
+                    {fare.from} → {fare.to}
+                  </p>
+                  <div className="flex items-center gap-2 mt-1">
+                    <span className="flex items-center gap-1 text-[11px] text-gray-400 font-medium">
+                      <Clock size={10} /> ~{fare.min_time}m
+                    </span>
+                    <span className="text-gray-300">·</span>
+                    <span className="flex items-center gap-1 text-[11px] text-gray-400 font-medium">
+                      <Users size={10} /> {fare.reports}
+                    </span>
+                    <span className="text-gray-300">·</span>
+                    <span className="text-[11px] text-gray-300 font-medium">{fare.lastReport}</span>
+                  </div>
                 </div>
-                <div className="flex flex-col gap-2 min-w-0">
-                  <p className="text-[12px] font-semibold text-gray-500 truncate leading-none">{fare.from}</p>
-                  <p className="text-[14px] font-bold text-gray-900 truncate leading-none">{fare.to}</p>
-                </div>
-              </div>
 
-              {/* Fare + freshness */}
-              <div className="border-t border-gray-100 pt-2.5 flex items-end justify-between">
-                <div>
-                  <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide leading-none mb-1">Fare range</p>
-                  <p className="text-[30px] font-bold text-gray-900 leading-none tracking-tight">
+                {/* Fare */}
+                <div className="text-right shrink-0">
+                  <p className="text-[22px] font-bold text-gray-900 leading-none tracking-tight">
                     ৳{fare.min}–{fare.max}
                   </p>
+                  <p className="text-[10px] text-primary-600 font-semibold mt-0.5">Fare range</p>
                 </div>
-                <div className="flex flex-col items-end gap-1 pb-0.5">
-                  <span className="flex items-center gap-1 text-[10px] text-gray-400 font-medium">
-                    <Users size={10} strokeWidth={2} />
-                    {fare.reports}
-                  </span>
-                  <span className="text-[9px] text-gray-300 font-medium">{fare.lastReport}</span>
-                </div>
+              </button>
+            ))}
+
+            {/* Submit row */}
+            <Link
+              to="/submit"
+              className="w-full flex items-center gap-4 px-4 py-4 bg-primary-50 hover:bg-primary-100 transition-colors"
+            >
+              <div className="w-11 h-11 rounded-2xl bg-primary-600 flex items-center justify-center shrink-0">
+                <span className="text-white text-2xl font-bold leading-none">+</span>
               </div>
-            </button>
-          ))}
-
-          {/* Submit fare card */}
-          <Link
-            to="/submit"
-            className="shrink-0 w-[130px] bg-primary-600 rounded-2xl p-4 flex flex-col justify-between shadow-float-green hover:-translate-y-0.5 active:scale-[0.98] transition-all snap-start"
-          >
-            <div className="w-9 h-9 rounded-2xl bg-white/15 flex items-center justify-center">
-              <span className="text-white text-xl font-bold leading-none">+</span>
-            </div>
-            <div>
-              <p className="text-white font-bold text-[14px] leading-tight">Submit a Fare</p>
-              <p className="text-white/60 text-[11px] font-medium mt-1">Help others</p>
-            </div>
-          </Link>
-
-          {/* Trailing spacer — keeps 16px gap after last card on right edge */}
-          <div className="shrink-0 w-px" />
-        </div>
+              <div>
+                <p className="text-[14px] font-bold text-primary-700">Submit a Fare</p>
+                <p className="text-[11px] text-primary-500 font-medium mt-0.5">Help the community with your ride data</p>
+              </div>
+            </Link>
+          </div>
+        )}
       </div>
+
+      {/* Search overlay — mounts on top of everything */}
+      {searchOpen && (
+        <SearchOverlay fromLabel={fromLabel} onClose={closeSearch} />
+      )}
 
     </div>
   )
