@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react'
-import { SignOut, Camera, MapPin, Phone, CaretDown } from '@phosphor-icons/react'
+import { Link } from 'react-router-dom'
+import { SignOut, Camera, MapPin, Phone, CaretDown, PlusCircle } from '@phosphor-icons/react'
 import Card from '../components/ui/Card'
 import Badge from '../components/ui/Badge'
 
@@ -224,6 +225,22 @@ export default function ProfilePage() {
           </Card>
         ))}
       </div>
+
+      {/* Contribute */}
+      <Link to="/submit">
+        <Card className="flex items-center gap-4 px-4 py-4 hover:bg-gray-50 transition-colors">
+          <div className="w-11 h-11 rounded-2xl bg-primary-50 border border-primary-100 flex items-center justify-center shrink-0">
+            <PlusCircle size={22} className="text-primary-600" weight="duotone" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-[14px] font-bold text-gray-900 leading-tight">Add a fare</p>
+            <p className="text-[12px] text-gray-400 font-medium mt-0.5">Help others know what to pay</p>
+          </div>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-gray-300 shrink-0">
+            <path d="M9 18l6-6-6-6" />
+          </svg>
+        </Card>
+      </Link>
 
       {/* My Submissions */}
       <div className="flex flex-col gap-2">

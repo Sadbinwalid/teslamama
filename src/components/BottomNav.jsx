@@ -12,12 +12,12 @@ const tabs = [
     ),
   },
   {
-    to: '/fares',
-    label: 'Fares',
+    to: '/submit',
+    label: 'Contribute',
     icon: (active) => (
-      <svg width="22" height="22" viewBox="0 0 24 24" fill={active ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="2" y="5" width="20" height="14" rx="3" />
-        <path d="M12 10v4M9 12h6" stroke={active ? 'white' : 'currentColor'} strokeWidth="2" />
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="9" fill={active ? 'currentColor' : 'none'} />
+        <path d="M12 8v8M8 12h8" stroke={active ? 'white' : 'currentColor'} strokeWidth="2.5" />
       </svg>
     ),
   },
